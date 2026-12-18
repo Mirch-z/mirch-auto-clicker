@@ -1,0 +1,26 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile
+        shell: pwsh
+        run: |
+          $src = Get-ChildItem -Filter *.cs | Select-Object -First 1
+          $ico = Get-ChildItem -Filter *.ico | Select-Object -First 1
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /out:build.exe "/win32icon:$($ico.Name)" $src.Name
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Self test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\build.exe" -ArgumentList "--test" -Wait -PassThru
+          Write-Host "exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
