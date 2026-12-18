@@ -45,7 +45,7 @@ class ScrollUp : Form {
     const uint WHEEL = 0x0800;
     const int WM_HOTKEY = 0x0312;
     const uint MOD_NOREPEAT = 0x4000;
-    const int HOTKEY_STOP = 1, HOTKEY_TOGGLE = 2;
+    const int HOTKEY_STOP = 1, HOTKEY_TOGGLE = 2, HOTKEY_PICK = 3;
 
     static readonly string[] ModeNames = { "滚轮上滚", "滚轮下滚", "左键连点", "右键点击", "中键点击", "左键双击" };
     static readonly string[] DelayPresets = { "0.0001s", "0.0002s", "0.0005s", "0.001s", "0.002s", "0.005s", "0.01s", "0.02s", "0.05s", "0.1s", "0.2s", "0.5s", "1s", "2s", "5s", "10s", "30s", "60s" };
@@ -65,6 +65,8 @@ class ScrollUp : Form {
     readonly Label status = new Label { Text = "准备就绪" };
     readonly Timer timer = new Timer();
     readonly Timer watcher = new Timer();
+    readonly Timer pickTimer = new Timer();
+    int pickCountdown;
     readonly NotifyIcon tray = new NotifyIcon();
 
     // ---------------- 状态 ----------------
@@ -150,7 +152,7 @@ class ScrollUp : Form {
         Place(pickPos, 328, 269, 72, 30);
 
         // 提示
-        Place(new Label { Text = "开始后把鼠标移到目标；F8 停止，F9 开始/停止。" }, 20, 314, 384, 26);
+        Place(new Label { Text = "F7 记录鼠标坐标 · F8 停止 · F9 开始/停止" }, 20, 314, 384, 26);
 
         // 开始按钮
         Place(toggle, 20, 348, 380, 42);
@@ -166,10 +168,23 @@ class ScrollUp : Form {
         };
 
         pickPos.Click += delegate {
-            Point p = Cursor.Position;
-            posX.Value = Clamp(p.X, posX.Minimum, posX.Maximum);
-            posY.Value = Clamp(p.Y, posY.Minimum, posY.Maximum);
-            fixedPos.Checked = true;
+            if (Running) return;
+            pickCountdown = countdown.Value > 0 ? (int)countdown.Value : 3;
+            pickPos.Enabled = false;
+            status.Text = pickCountdown + " 秒后记录鼠标位置";
+            pickTimer.Interval = 1000;
+            pickTimer.Start();
+        };
+
+        pickTimer.Tick += delegate {
+            pickCountdown--;
+            if (pickCountdown > 0) {
+                status.Text = pickCountdown + " 秒后记录鼠标位置";
+                return;
+            }
+            pickTimer.Stop();
+            pickPos.Enabled = true;
+            RecordPos();
         };
 
         toggle.Click += delegate { ToggleRun(); };
@@ -209,6 +224,7 @@ class ScrollUp : Form {
             timer.Dispose();
             watcher.Stop();
             watcher.Dispose();
+            pickTimer.Dispose();
             tray.Dispose();
         };
 
@@ -227,17 +243,27 @@ class ScrollUp : Form {
         Activate();
     }
 
+    void RecordPos() {
+        Point p = Cursor.Position;
+        posX.Value = Clamp(p.X, posX.Minimum, posX.Maximum);
+        posY.Value = Clamp(p.Y, posY.Minimum, posY.Maximum);
+        fixedPos.Checked = true;
+        status.Text = "已记录坐标 " + (int)posX.Value + ", " + (int)posY.Value;
+    }
+
     // ---------------- 热键 ----------------
     protected override void OnHandleCreated(EventArgs e) {
         base.OnHandleCreated(e);
         if (!RegisterHotKey(Handle, HOTKEY_STOP, MOD_NOREPEAT, 0x77)) status.Text = "F8 注册失败，可能被其他程序占用";
         if (!RegisterHotKey(Handle, HOTKEY_TOGGLE, MOD_NOREPEAT, 0x78)) status.Text = "F9 注册失败，可能被其他程序占用";
+        if (!RegisterHotKey(Handle, HOTKEY_PICK, MOD_NOREPEAT, 0x76)) status.Text = "F7 注册失败，可能被其他程序占用";
     }
 
     protected override void OnHandleDestroyed(EventArgs e) {
         if (IsHandleCreated) {
             UnregisterHotKey(Handle, HOTKEY_STOP);
             UnregisterHotKey(Handle, HOTKEY_TOGGLE);
+            UnregisterHotKey(Handle, HOTKEY_PICK);
         }
         base.OnHandleDestroyed(e);
     }
@@ -249,6 +275,8 @@ class ScrollUp : Form {
                 if (Running) Finish("已停止");
             } else if (id == HOTKEY_TOGGLE) {
                 ToggleRun();
+            } else if (id == HOTKEY_PICK) {
+                if (!Running) RecordPos();
             }
         }
         base.WndProc(ref m);
@@ -294,6 +322,7 @@ class ScrollUp : Form {
 
     void StartRun() {
         if (Running) return;
+        if (pickTimer.Enabled) { pickTimer.Stop(); pickPos.Enabled = true; }
         if (!ReadPeriod()) {
             status.Text = "请输入 0.0001 到 60 秒，最多 4 位小数。";
             delay.Focus();
