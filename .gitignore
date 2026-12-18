@@ -1,0 +1,12 @@
+# 构建产物 / 中间目录
+bin/
+obj/
+*.pdb
+*.user
+*.suo
+.vs/
+
+# 系统文件
+Thumbs.db
+Desktop.ini
+.DS_Store
