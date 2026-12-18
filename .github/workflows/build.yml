@@ -24,3 +24,9 @@ jobs:
           $p = Start-Process -FilePath ".\build.exe" -ArgumentList "--test" -Wait -PassThru
           Write-Host "exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { exit 1 }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MirchMouseTool
+          path: build.exe
